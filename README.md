@@ -27,3 +27,7 @@ Run the tests with `cargo test --locked`.
 ## Current scope
 
 The command reads a saved trace. Runtime event capture and OpenTelemetry export are future work.
+
+## Input limits
+
+Standard input is limited to 1 MiB.

@@ -1,4 +1,5 @@
-use std::io::{self, Read};
+mod input;
+use std::io;
 use std::process::ExitCode;
 
 fn rows(input: &str) -> impl Iterator<Item = (usize, Vec<&str>)> {
@@ -51,16 +52,35 @@ fn run(input: &str, _args: &[String]) -> Result<String, String> {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut input = String::new();
-    let result = io::stdin()
-        .read_to_string(&mut input)
+    let args = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.into_string().map_err(|_| "arguments must be UTF-8"))
+        .collect::<Result<Vec<_>, _>>();
+    let args = match args {
+        Ok(args) => args,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
+    if !args.is_empty() {
+        eprintln!("unexpected arguments");
+        return ExitCode::from(2);
+    }
+    let result = input::text(io::stdin().lock(), 1024 * 1024)
         .map_err(|error| format!("stdin: {error}"))
-        .and_then(|_| run(&input, &args));
+        .and_then(|input| run(&input, &args));
     match result {
         Ok(output) => {
-            print!("{output}");
-            ExitCode::SUCCESS
+            use std::io::Write;
+            match std::io::stdout().lock().write_all(output.as_bytes()) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("stdout: {error}");
+                    ExitCode::from(2)
+                }
+            }
         }
         Err(error) => {
             eprintln!("{error}");
