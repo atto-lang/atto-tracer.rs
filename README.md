@@ -1,11 +1,29 @@
-# atto-tracer.rs
+# Render actor trace causality
 
-Actor execution tracing and causal event tracking, with local timeline export and OpenTelemetry integration.
+Build a deterministic Graphviz DOT graph from validated actor events. Each node identifies the actor, event kind and tick, and edges link recorded causes to consequences.
 
-## First milestone
+## Input
 
-Correlate a message send, receive and downstream task using stable IDs.
+Each row is `v1 TICK ID ACTOR KIND CAUSE`, compatible with the standalone tooling-protocol fixtures.
 
-## Status
+## Run
 
-This repository currently documents the proposed scope.
+```sh
+cargo run --locked < examples/input.txt
+```
+
+Expected stdout:
+
+```text
+digraph trace {
+  e8 [label="publisher send @ 1"];
+  e9 [label="worker receive @ 2"];
+  e8 -> e9;
+}
+```
+
+Run the tests with `cargo test --locked`.
+
+## Current scope
+
+The command reads a saved trace. Runtime event capture and OpenTelemetry export are future work.
