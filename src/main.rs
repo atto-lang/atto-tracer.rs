@@ -40,6 +40,26 @@ fn causal_path(
     Ok(Some(path))
 }
 
+/// Classify only the recorded partial order. Unknown is not concurrent:
+/// the input format has no loss/completeness metadata or actor generations.
+fn causal_relation(
+    parents: &BTreeMap<u64, Option<u64>>,
+    a: u64,
+    b: u64,
+) -> Result<&'static str, String> {
+    let forward = causal_path(parents, a, b)?.is_some();
+    if a == b {
+        return Ok("same-event");
+    }
+    if forward {
+        return Ok("recorded-before");
+    }
+    if causal_path(parents, b, a)?.is_some() {
+        return Ok("recorded-after");
+    }
+    Ok("unknown")
+}
+
 fn run(input: &str, args: &[String]) -> Result<String, String> {
     let mut seen = BTreeSet::new();
     let mut parents = BTreeMap::new();
@@ -90,7 +110,12 @@ fn run(input: &str, args: &[String]) -> Result<String, String> {
                 None => Ok("unknown: no recorded path\n".into()),
             }
         }
-        _ => Err("usage: atto-tracer [--causal-path FROM TO]".into()),
+        [flag, a, b] if flag == "--causal-relation" => {
+            let a = number(a, 0)?;
+            let b = number(b, 0)?;
+            Ok(format!("{}\n", causal_relation(&parents, a, b)?))
+        }
+        _ => Err("usage: atto-tracer [--causal-path FROM TO | --causal-relation A B]".into()),
     }
 }
 
@@ -151,6 +176,22 @@ mod tests {
     }
 
     #[test]
+    fn causal_relation_respects_direction_and_unknown() {
+        let input = "v1 1 9 a send -\nv1 1 2 b receive 9\nv1 1 4 a timer -";
+        let query = |a: &str, b: &str| {
+            run(input, &["--causal-relation".into(), a.into(), b.into()])
+        };
+        assert_eq!(query("9", "2").unwrap(), "recorded-before\n");
+        assert_eq!(query("2", "9").unwrap(), "recorded-after\n");
+        assert_eq!(query("9", "9").unwrap(), "same-event\n");
+        assert_eq!(query("9", "4").unwrap(), "unknown\n");
+        assert!(query("99", "99").is_err());
+        assert!(query("9", "bad").is_err());
+        let args = ["--causal-relation".into(), "9".into(), "2".into()];
+        assert!(run(&format!("{input}\nv1 1 5 a timer 99"), &args).is_err());
+    }
+
+    #[test]
     fn all_four_event_forests_agree_with_transitive_closure() {
         // Independent Floyd-Warshall closure across every parent assignment.
         for p2 in 0..2 {
@@ -179,6 +220,19 @@ mod tests {
                         for (j, expected) in row.iter().enumerate() {
                             let path = causal_path(&parents, i as u64 + 1, j as u64 + 1).unwrap();
                             assert_eq!(path.is_some(), *expected);
+                            let relation = if i == j {
+                                "same-event"
+                            } else if *expected {
+                                "recorded-before"
+                            } else if reach[j][i] {
+                                "recorded-after"
+                            } else {
+                                "unknown"
+                            };
+                            assert_eq!(
+                                causal_relation(&parents, i as u64 + 1, j as u64 + 1).unwrap(),
+                                relation
+                            );
                             if let Some(path) = path {
                                 assert_eq!(path.first(), Some(&(i as u64 + 1)));
                                 assert_eq!(path.last(), Some(&(j as u64 + 1)));
